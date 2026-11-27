@@ -1,0 +1,49 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {PGlite} from '@electric-sql/pglite';
+import {readFile,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomUUID,randomBytes} from 'node:crypto';
+import {useTestPool,password} from '../db.js';
+import {server} from '../server.js';
+import {seal,unseal} from '../whatsapp.js';
+test('tenant lifecycle, payments, permissions and restart persistence',async()=>{
+ process.env.NODE_ENV='test';
+ const dir=await mkdtemp(join(tmpdir(),'radd-test-'));let db=new PGlite(dir);
+ const schema=await readFile(new URL('../schema.sql',import.meta.url),'utf8');await db.exec(schema);
+ const query=async(sql,args=[])=>{const r=await db.query(sql,args);return {rows:r.rows,rowCount:r.affectedRows||r.rows.length}};
+ useTestPool({query,connect:async()=>({query,release(){}})});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
+ async function call(action,b={},cookie='',expected=200){const r=await fetch(origin+'/api/'+action,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookie},body:JSON.stringify(b)});const result=await r.json();assert.equal(r.status,expected,action+': '+JSON.stringify(result));return {result,cookie:r.headers.get('set-cookie')?.split(';')[0]}}
+ try{
+ const credentials={password:'For-Testing-Only-123',confirm:'For-Testing-Only-123',label:'test',business:'business',phone:'0790000000',whatsapp:'0790000000',activity:'shop',terms:true};
+ const affiliateEmail='affiliate@example.test';await call('affiliate-register',{...credentials,email:affiliateEmail});const affiliate=(await call('login',{...credentials,email:affiliateEmail})).cookie;
+ const ref=(await call('affiliate',{},affiliate)).result.code;
+ const register=async(email)=>{await call('register',{...credentials,email,ref});return (await call('login',{email,password:credentials.password})).cookie};
+ const first=await register('one@example.test'),second=await register('two@example.test');
+ await call('admin-customers',{},first,403);await call('dashboard',{},'',401);
+ await call('record',{kind:'orders',title:'one',detail:'one'},first,403);
+ const actor=randomUUID();await db.query("insert into accounts(id,label,email,role,password) values($1,'Owner','admin@example.test','admin',$2)",[actor,await password(credentials.password)]);
+ const admin=(await call('login',{...credentials,email:'admin@example.test'})).cookie;
+ await call('admin-settings',{cliq:'TEST ONLY',model:'test',commission:20},admin);
+ await call('admin-staff',{label:'support',role:'support',email:'support@example.test',password:credentials.password},admin);
+ const support=(await call('login',{...credentials,email:'support@example.test'})).cookie;await call('admin-payments',{},support,403);
+ const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNxkAAAAASUVORK5CYII=';
+ await call('payment',{plan:'pro',reference:'test-transfer',proof:image},first);
+ await call('payment',{plan:'pro',reference:'test-transfer',proof:image},first,409);
+ const payment=(await call('admin-payments',{},admin)).result[0];await call('admin-review',{id:payment.id,decision:'approve'},admin);
+ await call('admin-review',{id:payment.id,decision:'approve'},admin,409);
+ for(const kind of ['catalog','orders','bookings'])await call('record',{kind,title:'private',detail:'private'},first);
+ const dash=(await call('dashboard',{},first)).result;
+ assert.equal(dash.invoices.length,1);assert.equal(dash.tenant.active,true);
+ const other=(await call('dashboard',{},second)).result;assert.equal(other.records.length,0);assert.equal(other.invoices.length,0);
+ assert.equal(Number((await call('affiliate',{},affiliate)).result.earnings),2000);
+ await call('withdraw',{amount:1500,destination:'test'},affiliate);await call('withdraw',{amount:1500,destination:'test'},affiliate,409);
+ await call('preview',{message:'hi'},first,503);
+ await db.query("update tenants set expires=now()-interval '1 minute' where id=$1",[dash.tenant.id]);await call('toggle',{enabled:true},first,403);
+ process.env.WA_SESSION_KEY=randomBytes(32).toString('base64');const encrypted=seal('private','scope');assert.equal(unseal(encrypted,'scope'),'private');assert.throws(()=>unseal(encrypted,'other'));
+ await db.close();db=new PGlite(dir);assert.equal((await call('dashboard',{},first)).result.invoices.length,1);
+ await call('logout',{},first);await call('dashboard',{},first,401);
+ }finally{await new Promise(r=>server.close(r));await db.close();await rm(dir,{recursive:true,force:true})}
+});
