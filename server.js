@@ -1,7 +1,7 @@
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
-import {connect,fail,pool} from './db.js';
+import {connect,fail,pool,inTenant} from './db.js';
 import {api,identity,staff,defaultPlans} from './api.js';
 import {page} from './pages.js';
 import {restore} from './whatsapp.js';
@@ -23,7 +23,7 @@ export const server=createServer(async(req,res)=>{
  let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>(action==='payment'?2900000:50000))fail(413,'الملف كبير');parts.push(chunk)}
  let body;try{body=JSON.parse(Buffer.concat(parts).toString());if(!body||Array.isArray(body)||typeof body!=='object')throw Error()}catch{fail(400,'طلب غير صالح')}
  if(['login','forgot','register','affiliate-register'].includes(action)){limit(action+'|'+ip,15);limit(action+'|'+String(body.email).toLowerCase().slice(0,254),10)}
- const u=await identity(req);return json(200,await api(action,body,u,res,req));
+ const u=await identity(req);const handler=()=>api(action,body,u,res,req);const scoped=['customer','employee'].includes(u?.role)&&!['wa-add','wa-connect','wa-remove'].includes(action);return json(200,await (scoped?inTenant(u.employer||u.id,handler):handler()));
  }
  if(req.method!=='GET'&&req.method!=='HEAD')fail(405,'طريقة غير متاحة');
  const alias={'/dashboard.html':'/dashboard','/admin-preview.html':'/admin','/index.html':'/','/contact':'/support','/pricing':'/#plans','/features':'/#plans','/templates':'/#templates'};

@@ -20,3 +20,14 @@ create table if not exists chats(id uuid primary key, tenant uuid references ten
 create table if not exists messages(id bigint generated always as identity primary key, chat uuid references chats on delete cascade, external text, direction text not null, body text not null, created timestamptz default now(),unique(chat,external));
 create table if not exists usage(tenant uuid references tenants, month date not null, requests int default 0, tokens bigint default 0, primary key(tenant,month));
 create table if not exists audit(id bigint generated always as identity primary key, actor uuid, action text not null, subject text, created timestamptz default now());
+alter table accounts add column if not exists employer uuid references tenants;
+alter table accounts add column if not exists permissions text[] not null default '{}';
+alter table withdrawals add column if not exists transfer_ref text unique;
+alter table config add column if not exists provider text not null default 'openai';
+alter table usage add column if not exists input_tokens bigint default 0;
+alter table usage add column if not exists output_tokens bigint default 0;
+alter table config add column if not exists input_cost numeric(14,6) default 0 check(input_cost>=0);
+alter table config add column if not exists output_cost numeric(14,6) default 0 check(output_cost>=0);
+alter table usage add column if not exists cost_jod numeric(18,9) default 0;
+create table if not exists industry_templates(activity text primary key, instructions text not null, faq text not null);
+create table if not exists team_notes(id uuid primary key, ticket uuid references records on delete cascade, actor uuid references accounts, body text not null, created timestamptz default now());

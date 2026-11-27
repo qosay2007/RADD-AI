@@ -11,7 +11,7 @@ import {seal,unseal} from '../whatsapp.js';
 test('tenant lifecycle, payments, permissions and restart persistence',async()=>{
  process.env.NODE_ENV='test';
  const dir=await mkdtemp(join(tmpdir(),'radd-test-'));let db=new PGlite(dir);
- const schema=await readFile(new URL('../schema.sql',import.meta.url),'utf8');await db.exec(schema);
+ const schema=await readFile(new URL('../schema.sql',import.meta.url),'utf8');await db.exec('create schema radd; set search_path=radd,pg_catalog');await db.exec(schema);await db.exec(await readFile(new URL('../tenant-security.sql',import.meta.url),'utf8'));
  const query=async(sql,args=[])=>{const r=await db.query(sql,args);return {rows:r.rows,rowCount:r.affectedRows||r.rows.length}};
  useTestPool({query,connect:async()=>({query,release(){}})});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
@@ -38,12 +38,13 @@ test('tenant lifecycle, payments, permissions and restart persistence',async()=>
  const dash=(await call('dashboard',{},first)).result;
  assert.equal(dash.invoices.length,1);assert.equal(dash.tenant.active,true);
  const other=(await call('dashboard',{},second)).result;assert.equal(other.records.length,0);assert.equal(other.invoices.length,0);
+ await db.exec('begin;set local role radd_tenant');await db.query("select set_config('radd.tenant',$1,true)",[other.tenant.id]);assert.equal((await db.query('select * from records')).rows.length,0);await db.exec('rollback');
  assert.equal(Number((await call('affiliate',{},affiliate)).result.earnings),2000);
  await call('withdraw',{amount:1500,destination:'test'},affiliate);await call('withdraw',{amount:1500,destination:'test'},affiliate,409);
  await call('preview',{message:'hi'},first,503);
  await db.query("update tenants set expires=now()-interval '1 minute' where id=$1",[dash.tenant.id]);await call('toggle',{enabled:true},first,403);
  process.env.WA_SESSION_KEY=randomBytes(32).toString('base64');const encrypted=seal('private','scope');assert.equal(unseal(encrypted,'scope'),'private');assert.throws(()=>unseal(encrypted,'other'));
- await db.close();db=new PGlite(dir);assert.equal((await call('dashboard',{},first)).result.invoices.length,1);
+ await db.close();db=new PGlite(dir);await db.exec('set search_path=radd,pg_catalog');assert.equal((await call('dashboard',{},first)).result.invoices.length,1);
  await call('logout',{},first);await call('dashboard',{},first,401);
  }finally{await new Promise(r=>server.close(r));await db.close();await rm(dir,{recursive:true,force:true})}
 });
