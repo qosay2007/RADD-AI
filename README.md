@@ -23,3 +23,9 @@ Use a trusted machine with PostgreSQL tools matching the server and an operator 
 ## Verification boundaries
 
 The public example café uses explicitly labeled fictional information. Real AI replies require provider credentials. Pairing requires a consenting WhatsApp device. Free Render sleep interrupts the socket. An incoming photo caption can be processed as text. Uncaptioned photos and audio are flagged for staff. Media transcription, image recognition, automatic refunds and continuous operation are not advertised as verified features.
+
+For the first owner on mobile, open the RADD AI project SQL Editor as the project owner. Run the following with your own email, open the returned private one-time link within 15 minutes and choose your password. Multiple people should never share that link.
+
+    select radd.issue_owner_invite('your-email@example.com');
+
+This operation is available to the database operator. The application login and tenant roles cannot issue invitations.

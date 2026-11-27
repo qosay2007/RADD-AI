@@ -33,6 +33,13 @@ export async function api(action,b,u,res,req){
  if(!valid||!a?.active)fail(401,'تعذر تسجيل الدخول بهذه البيانات');
  const v=token();await pool.query("insert into sessions values($1,$2,now()+interval '12 hours')",[hash(v),a.id]);res.setHeader('Set-Cookie',cookie(v,43200));return {path:staff(a.role)?'/admin':a.role==='marketer'?'/affiliate':'/dashboard'}
  }
+ if(action==='setup'){const digest=await password(secret(b.password));await transaction(async db=>{
+ await db.query('select pg_advisory_xact_lock(993476)');
+ const {rows:[invite]}=await db.query('delete from radd.owner_invites where token=$1 and expires>now() returning email',[hash(field(b.token))]);
+ if(!invite)fail(403,'رابط إعداد غير صالح أو منتهي');
+ if((await db.query("select 1 from accounts where role='admin'")).rowCount)fail(409,'يوجد مدير بالفعل');
+ const owner=randomUUID();await db.query("insert into accounts(id,email,password,label,role) values($1,$2,$3,'المدير العام','admin')",[owner,invite.email,digest]);await audit(db,owner,'initial owner setup',owner)
+ });return {ok:true}}
  if(action==='forgot'){
  if(!process.env.SMTP_URL||!process.env.MAIL_FROM)fail(503,'إرسال بريد الاستعادة بانتظار الإعداد');
  const email=emailOf(b.email),a=await one('select id from accounts where email=$1 and active',[email]);if(a){const raw=token();await pool.query("insert into resets values($1,$2,now()+interval '15 minutes')",[hash(raw),a.id]);const mail=(await import('nodemailer')).default;await mail.createTransport(process.env.SMTP_URL).sendMail({from:process.env.MAIL_FROM,to:email,subject:'RADD AI | استعادة الحساب',text:'https://radd-ai.onrender.com/reset#'+raw})}return {ok:true}
@@ -85,7 +92,7 @@ export async function api(action,b,u,res,req){
  else if(action==='record'){if(!['catalog','orders','bookings','support'].includes(b.kind))fail(400,'نوع غير صالح');if(b.kind!=='support')need(b.kind);await pool.query('insert into records(id,tenant,kind,title,detail) values($1,$2,$3,$4,$5)',[randomUUID(),id,b.kind,field(b.title),field(b.detail,4000)])}
  else if(action==='preview'){return {answer:await reply(id,[{role:'user',content:field(b.message,1500)}])}}
  else if(action==='wa-add'){need();wa.key();const n=randomUUID();await transaction(async db=>{await db.query('select id from tenants where id=$1 for update',[id]);const {rows:[p]}=await db.query('select numbers,(select count(*) from numbers where tenant=$1) used from plans where id=$2',[id,t.plan]);if(Number(p.used)>=p.numbers)fail(409,'وصلت لحد الأرقام');await db.query('insert into numbers(id,tenant) values($1,$2)',[n,id])});try{await wa.open(n)}catch(e){await pool.query('delete from numbers where id=$1',[n]);throw e}}
- else if(action.startsWith('wa-')){const n=await one('select id from numbers where tenant=$1 and id=$2',[id,b.id]);if(!n)fail(404,'غير موجود');if(action==='wa-remove'){await wa.stop(n.id);await pool.query('delete from numbers where id=$1',[n.id])}else if(action==='wa-connect'){need();wa.key();await wa.open(n.id)}else if(action==='wa-state')return wa.state(n.id);else fail(404,'غير موجود')}
+ else if(action.startsWith('wa-')){const n=await one('select id from numbers where tenant=$1 and id=$2',[id,b.id]);if(!n)fail(404,'غير موجود');if(action==='wa-remove'){await wa.stop(n.id);await pool.query('delete from numbers where id=$1',[n.id])}else if(action==='wa-connect'){need();wa.key();await wa.open(n.id)}else if(action==='wa-state')return wa.state(n.id);else if(action==='wa-pair'){need();return wa.pair(n.id,field(b.phone,15))}else fail(404,'غير موجود')}
  else if(['history','handoff','send'].includes(action)){const c=await one('select * from chats where tenant=$1 and id=$2',[id,b.id]);if(!c)fail(404,'غير موجود');if(action==='history')return rows('select direction,body,created from messages where chat=$1 order by id desc limit 100',[c.id]);need('handoff');if(action==='handoff')await pool.query('update chats set manual=$2 where id=$1',[c.id,!!b.manual]);else{if(!c.manual)fail(409,'استلم المحادثة أولاً');await wa.send(c,field(b.message,3000))}}
  else fail(404,'غير موجود');return {ok:true}
 }

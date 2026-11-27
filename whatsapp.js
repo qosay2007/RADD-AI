@@ -1,3 +1,4 @@
+import {intake} from './intake.js';
 import {randomUUID,randomBytes,createCipheriv,createDecipheriv} from 'node:crypto';
 import {pool,fail,transaction} from './db.js';
 import {reply} from './ai.js';
@@ -43,6 +44,8 @@ async function inbound(n,sock,m){
  if(!inserted.rowCount||chat.manual)return;
  if(media||/موظف|human agent/i.test(body)){await pool.query('update chats set manual=true where id=$1',[chat.id]);return}
  if(!(await pool.query(eligible,[n.id])).rows[0]?.enabled)return;
+ const intakeAnswer=await intake(chat,body);
+ if(intakeAnswer){if((await pool.query(eligible,[n.id])).rows[0]?.enabled)await send(chat,intakeAnswer);return}
  const {rows}=await pool.query('select direction,body from messages where chat=$1 order by id desc limit 10',[chat.id]);
  const answer=await reply(n.tenant,rows.reverse().map(r=>({role:r.direction==='in'?'user':'assistant',content:r.body})));
  if(!(await pool.query(eligible,[n.id])).rows[0]?.enabled||(await pool.query('select manual from chats where id=$1',[chat.id])).rows[0]?.manual!==false)return;
@@ -52,3 +55,5 @@ export async function send(chat,body){const sock=live.get(chat.number);if(sock?.
 export function state(id){let s=live.get(id);return {status:s?.status||'offline',qr:s?.qr||null}}
 export async function stop(id){clearTimeout(timers.get(id));timers.delete(id);const item=live.get(id);live.delete(id);if(item?.sock){try{await item.sock.logout()}finally{item.sock.end()}}}
 export async function restore(){if(!process.env.WA_SESSION_KEY)return;const {rows}=await pool.query('select id from numbers where auth is not null');for(const n of rows)await open(n.id).catch(()=>{})}
+
+export async function pair(id,phone){const item=live.get(id);if(!item?.sock||item.status!=='qr')fail(409,'انتظر ظهور QR أولاً');if(!/^\d{8,15}$/.test(phone))fail(400,'اكتب الرقم كاملاً مع رمز البلد');return {code:await item.sock.requestPairingCode(phone)}}

@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {useTestPool,password} from '../db.js';
 import {server} from '../server.js';
+import {intake} from '../intake.js';
 import {seal,unseal} from '../whatsapp.js';
 test('tenant lifecycle, payments, permissions and restart persistence',async()=>{
  process.env.NODE_ENV='test';
@@ -37,11 +38,25 @@ test('tenant lifecycle, payments, permissions and restart persistence',async()=>
  for(const kind of ['catalog','orders','bookings'])await call('record',{kind,title:'private',detail:'private'},first);
  const dash=(await call('dashboard',{},first)).result;
  assert.equal(dash.invoices.length,1);assert.equal(dash.tenant.active,true);
+ const number=randomUUID(),chat={id:randomUUID(),tenant:dash.tenant.id,jid:'1234@s.whatsapp.net'};
+ await db.query('insert into numbers(id,tenant) values($1,$2)',[number,chat.tenant]);
+ await db.query('insert into chats(id,tenant,number,jid) values($1,$2,$3,$4)',[chat.id,chat.tenant,number,chat.jid]);
+ await call('toggle',{enabled:true},first);
+ for(const [start,detail] of [['بدي احجز','صبغة يوم الخميس'],['بدي اطلب','وجبتين']]){
+ assert.ok(await intake(chat,start));assert.ok(await intake(chat,detail));assert.match(await intake(chat,'تأكيد'),/وصل/)}
+ await call('handoff',{id:chat.id,manual:true},first);assert.equal(await intake(chat,'بدي احجز'),undefined);
+ await call('history',{id:chat.id},second,404);
  const other=(await call('dashboard',{},second)).result;assert.equal(other.records.length,0);assert.equal(other.invoices.length,0);
  await db.exec('begin;set local role radd_tenant');await db.query("select set_config('radd.tenant',$1,true)",[other.tenant.id]);assert.equal((await db.query('select * from records')).rows.length,0);await db.exec('rollback');
  assert.equal(Number((await call('affiliate',{},affiliate)).result.earnings),2000);
  await call('withdraw',{amount:1500,destination:'test'},affiliate);await call('withdraw',{amount:1500,destination:'test'},affiliate,409);
  await call('preview',{message:'hi'},first,503);
+ await call('admin-grant',{id:dash.tenant.id,plan:'vip',days:1},admin);
+ await call('team-add',{email:'employee@example.test',label:'Reception',password:credentials.password,permissions:'bookings'},first);
+ const employee=(await call('login',{email:'employee@example.test',password:credentials.password})).cookie;
+ await call('employee',{},employee);await call('dashboard',{},employee,403);
+ await call('record',{kind:'bookings',title:'Visit',detail:'Tuesday'},employee);
+ await call('record',{kind:'orders',title:'Order',detail:'private'},employee,403);
  await db.query("update tenants set expires=now()-interval '1 minute' where id=$1",[dash.tenant.id]);await call('toggle',{enabled:true},first,403);
  process.env.WA_SESSION_KEY=randomBytes(32).toString('base64');const encrypted=seal('private','scope');assert.equal(unseal(encrypted,'scope'),'private');assert.throws(()=>unseal(encrypted,'other'));
  await db.close();db=new PGlite(dir);await db.exec('set search_path=radd,pg_catalog');assert.equal((await call('dashboard',{},first)).result.invoices.length,1);

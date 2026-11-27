@@ -31,3 +31,4 @@ alter table config add column if not exists output_cost numeric(14,6) default 0 
 alter table usage add column if not exists cost_jod numeric(18,9) default 0;
 create table if not exists industry_templates(activity text primary key, instructions text not null, faq text not null);
 create table if not exists team_notes(id uuid primary key, ticket uuid references records on delete cascade, actor uuid references accounts, body text not null, created timestamptz default now());
+alter table chats add column if not exists flow jsonb;
