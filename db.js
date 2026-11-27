@@ -1,4 +1,5 @@
 import {AsyncLocalStorage} from 'node:async_hooks';
+import {fileURLToPath} from 'node:url';
 import {readFile} from 'node:fs/promises';
 import {randomBytes, scrypt as derive, timingSafeEqual, createHash} from 'node:crypto';
 import {promisify} from 'node:util';
@@ -19,7 +20,12 @@ function install(next){driver=next;pool={query:(...args)=>isolation.getStore()?t
 export async function connect(){
   if(!process.env.DATABASE_URL)return false;
   const {Pool}=await import('pg');
-  install(new Pool({connectionString:process.env.DATABASE_URL,max:5,connectionTimeoutMillis:8000,options:"-c search_path=radd,pg_catalog"}));
+  const url=new URL(process.env.DATABASE_URL);
+  if(url.hostname.endsWith('.pooler.supabase.com')||url.hostname.endsWith('.supabase.co')){
+    url.searchParams.set('sslmode','verify-full');
+    url.searchParams.set('sslrootcert',fileURLToPath(new URL('./certs/supabase-ca.pem',import.meta.url)));
+  }
+  install(new Pool({connectionString:url.toString(),max:5,connectionTimeoutMillis:8000,options:"-c search_path=radd,pg_catalog"}));
   if(process.env.RADD_SCHEMA_MANAGED==='true'){
     await pool.query('select count(*) from radd.plans');
     return true;
