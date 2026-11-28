@@ -10,16 +10,15 @@
     "start": "node server.js",
     "test": "node --test tests/*.test.js",
     "admin": "node scripts/admin.js",
-    "backup": "pg_dump --no-owner --no-acl --format=custom"
+    "backup": "pg_dump --no-owner --no-acl --format=custom",
+    "postinstall": "node --check public/app.js && node --test tests/*.test.js"
   },
   "dependencies": {
     "pg": "^8.16.0",
     "nodemailer": "^7.0.10",
     "@whiskeysockets/baileys": "6.7.23",
     "qrcode": "^1.5.4",
-    "pino": "^9.0.0"
-  },
-  "devDependencies": {
+    "pino": "^9.0.0",
     "@electric-sql/pglite": "0.3.15"
   }
 }

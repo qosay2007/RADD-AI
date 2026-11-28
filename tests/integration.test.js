@@ -1,3 +1,4 @@
+import {unpack} from '../operations.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
@@ -60,6 +61,9 @@ test('tenant lifecycle, payments, permissions and restart persistence',async()=>
  await db.query("update tenants set expires=now()-interval '1 minute' where id=$1",[dash.tenant.id]);await call('toggle',{enabled:true},first,403);
  process.env.WA_SESSION_KEY=randomBytes(32).toString('base64');const encrypted=seal('private','scope');assert.equal(unseal(encrypted,'scope'),'private');assert.throws(()=>unseal(encrypted,'other'));
  await db.close();db=new PGlite(dir);await db.exec('set search_path=radd,pg_catalog');assert.equal((await call('dashboard',{},first)).result.invoices.length,1);
+ const {result:archive}=await call('admin-backup',{password:'radd-qa-archive-phrase'},admin);
+ const recovered=await unpack(Buffer.from(archive.archive,'base64'),'radd-qa-archive-phrase');assert.equal(recovered.tables.invoices.length,1);
+ assert.equal((await call('admin-trends',{},admin)).result.series.length,7);
  await call('logout',{},first);await call('dashboard',{},first,401);
  }finally{await new Promise(r=>server.close(r));await db.close();await rm(dir,{recursive:true,force:true})}
 });

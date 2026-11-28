@@ -22,7 +22,7 @@ export const server=createServer(async(req,res)=>{
  const action=p.slice(5);const ip=process.env.RENDER?String(req.headers['x-forwarded-for']||req.socket.remoteAddress).split(',').at(-1).trim():req.socket.remoteAddress;limit(ip,['login','register','forgot','reset','affiliate-register'].includes(action)?100:240);
  let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>(action==='payment'?2900000:50000))fail(413,'الملف كبير');parts.push(chunk)}
  let body;try{body=JSON.parse(Buffer.concat(parts).toString());if(!body||Array.isArray(body)||typeof body!=='object')throw Error()}catch{fail(400,'طلب غير صالح')}
- if(['setup','login','forgot','register','affiliate-register'].includes(action)){limit(action+'|'+ip,15);limit(action+'|'+String(body.email).toLowerCase().slice(0,254),10)}
+ if(['contact','setup','login','forgot','register','affiliate-register'].includes(action)){limit(action+'|'+ip,15);limit(action+'|'+String(body.email).toLowerCase().slice(0,254),10)}
  const u=await identity(req);const handler=()=>api(action,body,u,res,req);const scoped=['customer','employee'].includes(u?.role)&&!['wa-add','wa-connect','wa-remove'].includes(action);return json(200,await (scoped?inTenant(u.employer||u.id,handler):handler()));
  }
  if(req.method!=='GET'&&req.method!=='HEAD')fail(405,'طريقة غير متاحة');

@@ -1,3 +1,4 @@
+import {backup,trends} from './operations.js';
 import {adminExtra,customerExtra,templateData,providers} from './extras.js';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {pool,hash,password,verify,transaction,privileged,positive,field,fail} from './db.js';
@@ -19,6 +20,7 @@ export const defaultPlans=[['basic','الأساسية',5000,500,1,[]],['pro','ا
 export async function api(action,b,u,res,req){
  if(action==='plans')return pool?rows('select * from plans where visible order by price'):defaultPlans;
  if(!pool)fail(503,'التسجيل والخدمات بانتظار ربط قاعدة بيانات ردّ');
+ if(action==='contact'){await pool.query('insert into public_support(id,label,email,body) values($1,$2,$3,$4)',[randomUUID(),field(b.label),emailOf(b.email),field(b.body,2000)]);return {ok:true}}
  if(action==='register'||action==='affiliate-register'){
  const marketer=action==='affiliate-register';const mail=emailOf(b.email),pw=secret(b.password),label=field(b.label),mobile=phone(b.phone);
  if(pw!==b.confirm||b.terms!==true)fail(400,'راجع تأكيد كلمة المرور والموافقة على الشروط');
@@ -53,6 +55,9 @@ export async function api(action,b,u,res,req){
  if(!staff(u.role))fail(403,'صلاحية غير متاحة');
  const extra=await adminExtra(action,b,u);if(extra!==undefined)return extra;
  const allow=(...perms)=>{if(!privileged(u.role,...perms))fail(403,'صلاحية غير متاحة')};
+ if(action==='admin-backup'){allow();return backup(u.id,b.password)}
+ if(action==='admin-public-support'){allow('assistant','service','support');return rows('select label,email,body from public_support order by created desc limit 100')}
+ if(action==='admin-trends'){allow('assistant','finance');const ns=await rows('select id from numbers');const online=ns.filter(n=>wa.state(n.id).status==='online').length;return {series:await trends(),online,offline:ns.length-online}}
  if(action==='admin-customers'){allow('assistant','sales','service','support');return rows("select t.id,'RADD-'||lpad(t.code::text,greatest(4,length(t.code::text)), '0') code,a.label,a.phone,t.business,t.plan,t.expires,a.active from tenants t join accounts a on a.id=t.id where concat(a.label,a.phone,t.business,'RADD-',lpad(t.code::text,greatest(4,length(t.code::text)),'0')) ilike $1 order by t.code desc limit 100",['%'+String(b.search||'').slice(0,100)+'%'])}
  if(action==='admin-payments'){allow('assistant','finance');return rows('select p.id,t.business,p.amount,p.reference,p.status,p.created from payments p join tenants t on t.id=p.tenant order by p.created desc limit 100')}
  if(action==='admin-proof'){allow('assistant','finance');const p=await one('select mime,proof from payments where id=$1',[b.id]);if(!p)fail(404,'غير موجود');return {src:'data:'+p.mime+';base64,'+p.proof.toString('base64')}}
@@ -86,6 +91,7 @@ export async function api(action,b,u,res,req){
  if(!(action==='record'&&u.permissions.includes(b.kind))&&!(u.permissions.includes('handoff')&&['history','handoff','send'].includes(action)))fail(403,'صلاحية غير متاحة')
  }else{const extra=await customerExtra(action,b,u,id,need);if(extra!==undefined)return extra}
  if(action==='dashboard')return {tenant:t,template:await templateData(pool,t.activity),replies:await rows('select n.body,n.created,r.title from team_notes n join records r on r.id=n.ticket where r.tenant=$1 order by n.created desc limit 50',[id]),cliq:(await one('select cliq from config')).cliq,payments:await rows('select id,plan,amount,reference,status,created from payments where tenant=$1 order by created desc limit 50',[id]),invoices:await rows('select id,amount,created from invoices where tenant=$1 order by created desc',[id]),records:await rows('select * from records where tenant=$1 order by created desc limit 100',[id]),chats:await rows('select id,jid,manual from chats where tenant=$1 order by id limit 100',[id]),numbers:(await rows('select id from numbers where tenant=$1',[id])).map(n=>({...n,...wa.state(n.id)})),usage:await rows('select month,requests,tokens from usage where tenant=$1 order by month desc limit 12',[id])};
+ if(action==='reports'){need('reports');return trends(id)}
  if(action==='settings'){const settings={name:field(b.name),dialect:field(b.dialect),tone:field(b.tone),knowledge:String(b.knowledge||'').slice(0,16000)};await pool.query('update tenants set settings=$2 where id=$1',[id,settings])}
  else if(action==='toggle'){if(b.enabled)need();await pool.query('update tenants set enabled=$2 where id=$1',[id,!!b.enabled])}
  else if(action==='payment'){const [image,mime]=proof(b.proof);const p=await one("select p.* from plans p cross join config c where p.id=$1 and p.visible and c.cliq<>''",[b.plan]);if(!p)fail(409,'بيانات كليك أو الباقة غير متاحة');await pool.query('insert into payments(id,tenant,plan,amount,reference,proof,mime) values($1,$2,$3,$4,$5,$6,$7)',[randomUUID(),id,p.id,p.price,field(b.reference,100).toUpperCase(),image,mime])}

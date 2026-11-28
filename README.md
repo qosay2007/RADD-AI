@@ -29,3 +29,5 @@ For the first owner on mobile, open the RADD AI project SQL Editor as the projec
     select radd.issue_owner_invite('your-email@example.com');
 
 This operation is available to the database operator. The application login and tenant roles cannot issue invitations.
+
+The owner can download an encrypted logical backup in Admin > Backups. Use a separate passphrase and keep it offline. For local verification, set RADD_BACKUP_PASSWORD and run node scripts/read-backup.js input.enc new-output.json. For full disaster recovery use pg_dump as described above.
