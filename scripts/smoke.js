@@ -4,6 +4,8 @@ import {stop} from '../whatsapp.js';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 export async function smoke(port,run){
  if(!/^[a-f\d-]{36}$/.test(run))return;
+ const verifyAI=Boolean(process.env.GROQ_API_KEY);
+ if(verifyAI)run+=':preview-v1';
  const claimed=await transaction(async c=>{
  await c.query('select pg_advisory_xact_lock(704422)');
  if((await c.query("select 1 from audit where action='release smoke' and subject=$1",[run])).rowCount)return false;
@@ -23,12 +25,19 @@ export async function smoke(port,run){
  const admin=await fetch(origin+'/admin',{redirect:'manual',headers:{Cookie:cookie}});if(admin.status!==403)throw Error('Admin isolation');
  console.log('Release verification: production registration, session, customer dashboard, admin denial passed.');
  await pool.query("update tenants set plan='basic',expires=now()+interval '5 minutes' where id=$1",[id]);
+ if(verifyAI){
+ await post('settings',{name:'صالون التجربة',dialect:'الأردنية',tone:'ودود',knowledge:'سعر قص الشعر 5 دنانير أردنية.'});
+ const {answer}=await post('preview',{message:'مرحبا، كم سعر قص الشعر عندكم؟ جاوبني بجملة قصيرة.'});
+ if(!/5|٥|خمس/.test(answer))throw Error('Unexpected price in AI response');
+ console.log('AI preview verified for synthetic salon:',JSON.stringify(answer.slice(0,180)));
+ return;
+ }
  await post('wa-add');number=(await post('dashboard')).numbers[0].id;
  for(let i=0;i<20;i++){const s=await post('wa-state',{id:number});if(s.qr?.startsWith('data:image/png;base64,')){console.log('Release verification: real Baileys QR received. Device remains unpaired.');return}await delay(1500)}
  console.log('Release verification: QR did not arrive in 30 seconds.');
  }catch(e){console.log('Release verification failed:',String(e.message).slice(0,120))}
  finally{
  if(number)await stop(number).catch(()=>{});
- if(id)await transaction(async c=>{await c.query('delete from numbers where tenant=$1',[id]);await c.query('delete from sessions where uid=$1',[id]);await c.query('delete from tenants where id=$1',[id]);await c.query('delete from accounts where id=$1 and email=$2',[id,email])});
+ if(id)await transaction(async c=>{await c.query('delete from numbers where tenant=$1',[id]);await c.query('delete from sessions where uid=$1',[id]);await c.query('delete from usage where tenant=$1',[id]);await c.query('delete from tenants where id=$1',[id]);await c.query('delete from accounts where id=$1 and email=$2',[id,email])});
  }
 }
