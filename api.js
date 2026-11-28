@@ -16,7 +16,7 @@ const secret=v=>{if(typeof v!=='string'||v.length<12||v.length>128)fail(400,'ك�
 const phone=v=>{v=field(v,22);if(!/^\+?[\d ()-]{7,21}$/.test(v))fail(400,'رقم الهاتف غير صالح');return v};
 export async function identity(req){const raw=(req.headers.cookie||'').match(/(?:^|;\s*)radd=([a-f0-9]{64})(?:;|$)/)?.[1];return raw&&pool?one('select a.id,a.role,a.label,a.email,a.referral,a.employer,a.permissions from sessions s join accounts a on a.id=s.uid where s.token=$1 and s.expires>now() and a.active',[hash(raw)]):null}
 const cookie=(v,age)=>'radd='+v+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+age+(process.env.RENDER||process.env.NODE_ENV==='production'?'; Secure':'');
-export const defaultPlans=[['basic','الأساسية',5000,500,1,[]],['pro','الاحترافية',10000,2000,1,['orders','bookings','catalog','handoff','reports']],['vip','VIP',20000,5000,3,['orders','bookings','catalog','handoff','reports','staff','priority','custom']]].map(([id,name,price,quota,numbers,features])=>({id,name,price,quota,numbers,features}));
+export const defaultPlans=[['pro','الاحترافية',10000,2000,1,['orders','bookings','catalog','handoff','reports']],['vip','VIP',20000,5000,3,['orders','bookings','catalog','handoff','reports','staff','priority','custom']]].map(([id,name,price,quota,numbers,features])=>({id,name,price,quota,numbers,features}));
 export async function api(action,b,u,res,req){
  if(action==='plans')return pool?rows('select * from plans where visible order by price'):defaultPlans;
  if(!pool)fail(503,'التسجيل والخدمات بانتظار ربط قاعدة بيانات ردّ');
@@ -26,7 +26,7 @@ export async function api(action,b,u,res,req){
  if(pw!==b.confirm||b.terms!==true)fail(400,'راجع تأكيد كلمة المرور والموافقة على الشروط');
  const digest=await password(pw),id=randomUUID();
  await transaction(async db=>{await db.query('insert into accounts(id,email,password,role,label,phone,referral,referred_by) values($1,$2,$3,$4,$5,$6,$7,(select id from accounts where referral=$8 and active))',[id,mail,digest,marketer?'marketer':'customer',label,mobile,marketer?randomBytes(8).toString('hex'):null,marketer?null:b.ref||null]);
- if(!marketer)await db.query('insert into tenants(id,business,activity,whatsapp) values($1,$2,$3,$4)',[id,field(b.business),field(b.activity),phone(b.whatsapp)])});return {ok:true}
+ if(!marketer)await db.query("insert into tenants(id,business,activity,whatsapp,plan,expires) values($1,$2,$3,$4,'pro',now()+interval '7 days')",[id,field(b.business),field(b.activity),phone(b.whatsapp)])});return {ok:true}
  }
  if(action==='login'){
  const a=await one('select * from accounts where email=$1',[emailOf(b.email)]);

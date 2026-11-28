@@ -25,7 +25,11 @@ test('tenant lifecycle, payments, permissions and restart persistence',async()=>
  const register=async(email)=>{await call('register',{...credentials,email,ref});return (await call('login',{email,password:credentials.password})).cookie};
  const first=await register('one@example.test'),second=await register('two@example.test');
  await call('admin-customers',{},first,403);await call('dashboard',{},'',401);
- await call('record',{kind:'orders',title:'one',detail:'one'},first,403);
+ const trial=(await call('dashboard',{},first)).result;
+ assert.equal(trial.tenant.plan,'pro');assert.equal(trial.tenant.active,true);assert.equal(trial.invoices.length,0);
+ const days=(Date.parse(trial.tenant.expires)-Date.now())/86400000;assert.ok(days>6.99&&days<=7.001);
+ const plans=(await call('plans',{})).result;assert.equal(Math.min(...plans.map(p=>p.price)),10000);
+ await call('team',{},first,403);
  const actor=randomUUID();await db.query("insert into accounts(id,label,email,role,password) values($1,'Owner','admin@example.test','admin',$2)",[actor,await password(credentials.password)]);
  const admin=(await call('login',{...credentials,email:'admin@example.test'})).cookie;
  await call('admin-settings',{cliq:'TEST ONLY',model:'test',commission:20},admin);
