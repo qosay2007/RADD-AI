@@ -11,7 +11,7 @@
     "test": "node --test tests/*.test.js",
     "admin": "node scripts/admin.js",
     "backup": "pg_dump --no-owner --no-acl --format=custom",
-    "postinstall": "node --check public/app.js && node --test tests/*.test.js"
+    "postinstall": "node --check public/app.js && node --test tests/*.test.js && node scripts/audit.js"
   },
   "dependencies": {
     "pg": "^8.16.0",
