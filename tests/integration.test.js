@@ -9,7 +9,7 @@ import {randomUUID,randomBytes} from 'node:crypto';
 import {useTestPool,password} from '../db.js';
 import {server} from '../server.js';
 import {intake} from '../intake.js';
-import {chatLink,seal,unseal} from '../whatsapp.js';
+import {pairingPhone,chatLink,seal,unseal} from '../whatsapp.js';
 test('tenant lifecycle, payments, permissions and restart persistence',async()=>{
  process.env.NODE_ENV='test';
  const dir=await mkdtemp(join(tmpdir(),'radd-test-'));let db=new PGlite(dir);
@@ -77,3 +77,5 @@ test('chat links use the connected phone number, never a device id or LID',()=>{
  assert.equal(chatLink('962790000000@s.whatsapp.net'),'https://wa.me/962790000000');
  for(const jid of [null,'123456789@lid','123456789@g.us','abc@s.whatsapp.net'])assert.equal(chatLink(jid),null);
 });
+
+test('pairing accepts international and Jordanian phone formats',()=>{for(const n of ['+962 79 123 4567','٠٧٩١٢٣٤٥٦٧','00962791234567'])assert.equal(pairingPhone(n),'962791234567');assert.throws(()=>pairingPhone('abc'));});

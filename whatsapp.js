@@ -61,4 +61,10 @@ export function state(id){let s=live.get(id);return {status:s?.status||'offline'
 export async function stop(id){clearTimeout(timers.get(id));timers.delete(id);const item=live.get(id);live.delete(id);if(item?.sock){try{await item.sock.logout()}finally{item.sock.end()}}}
 export async function restore(){if(!process.env.WA_SESSION_KEY)return;const {rows}=await pool.query('select id from numbers where auth is not null');for(const n of rows)await open(n.id).catch(()=>{})}
 
-export async function pair(id,phone){const item=live.get(id);if(!item?.sock||item.status!=='qr')fail(409,'انتظر حتى يصبح الرقم جاهزاً لطلب كود الاقتران');if(!/^\d{8,15}$/.test(phone))fail(400,'اكتب الرقم كاملاً مع رمز البلد');return {code:await item.sock.requestPairingCode(phone)}}
+export function pairingPhone(input){
+ let value=String(input).trim().replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[\s()-]/g,'').replace(/^(\+|00)/,'');
+ if(/^07\d{8}$/.test(value))value='962'+value.slice(1);
+ if(!/^[1-9]\d{7,14}$/.test(value))fail(400,'أدخل رقم واتساب مع مفتاح الدولة، أو رقمك الأردني ابتداءً من 07');
+ return value;
+}
+export async function pair(id,phone){const item=live.get(id);if(!item?.sock||item.status!=='qr')fail(409,'انتظر حتى يصبح الرقم جاهزاً لطلب كود الاقتران');return {code:await item.sock.requestPairingCode(pairingPhone(phone))}}
