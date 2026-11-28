@@ -85,7 +85,7 @@ async function watchNumbers(){
     retry.onclick=async()=>{retry.disabled=true;try{await api('wa-connect',{id,retry:true});label.textContent=t('جارٍ إعادة الاتصال…','Reconnecting…')}catch(e){note(e.message)}finally{retry.disabled=false}};
     chat.hidden=!state.chatUrl;
     const anchor=chat.querySelector('a');
-    if(state.chatUrl){anchor.href=state.chatUrl;chat.querySelector('button').onclick=async()=>{try{await navigator.clipboard.writeText(anchor.href);note(t('تم نسخ رابط المحادثة','Chat link copied'))}catch{window.prompt(t('انسخ رابط المحادثة','Copy this chat link'),anchor.href)}}}
+    if(state.chatUrl){anchor.href=state.chatUrl+'?text='+encodeURIComponent(t('مساعدة','Help'));chat.querySelector('button').onclick=async()=>{try{await navigator.clipboard.writeText(anchor.href);note(t('تم نسخ رابط المحادثة','Chat link copied'))}catch{window.prompt(t('انسخ رابط المحادثة','Copy this chat link'),anchor.href)}}}
     else anchor.removeAttribute('href');
    }catch(error){label.textContent=error.message}
   }
