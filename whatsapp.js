@@ -7,20 +7,28 @@ export function key(){const k=Buffer.from(process.env.WA_SESSION_KEY||'','base64
 export function seal(data,scope){const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key(),iv);c.setAAD(Buffer.from(scope));const body=Buffer.concat([c.update(data),c.final()]);return Buffer.concat([iv,c.getAuthTag(),body])}
 export function unseal(blob,scope){const d=createDecipheriv('aes-256-gcm',key(),blob.subarray(0,12));d.setAAD(Buffer.from(scope));d.setAuthTag(blob.subarray(12,28));return Buffer.concat([d.update(blob.subarray(28)),d.final()]).toString()}
 const eligible="select n.*,t.enabled from numbers n join tenants t on t.id=n.tenant join accounts a on a.id=t.id join plans p on p.id=t.plan where n.id=$1 and a.active and t.expires>now() and (select count(*) from numbers n2 where n2.tenant=t.id and n2.id<=n.id)<=p.numbers";
-export async function open(id){
- if(live.has(id))return;
- const item={status:'connecting',qr:null};live.set(id,item);
+export function pendingPairing(creds){return Boolean(creds?.pairingCode && !creds.account && !creds.signalIdentities?.length)}
+export async function open(id,retry=false){
+ const previous=live.get(id);
+ if(previous){
+   if(!retry||previous.status!=='connecting'||Date.now()-previous.started<25000)return;
+   live.delete(id);previous.sock?.end();
+ }
+ clearTimeout(timers.get(id));timers.delete(id);
+ const item={status:'connecting',qr:null,started:Date.now()};live.set(id,item);
  try{
  const {rows:[n]}=await pool.query(eligible,[id]);if(!n)fail(403,'تحقق من الاشتراك وحد الأرقام');
  const lib=await import('@whiskeysockets/baileys'),QR=(await import('qrcode')).default,logger=(await import('pino')).default({level:'silent'});
  const make=lib.makeWASocket||lib.default.default||lib.default;
  const encode=(v,s)=>seal(JSON.stringify(v,lib.BufferJSON.replacer),id+s);
  const decode=(v,s)=>JSON.parse(unseal(v,id+s),lib.BufferJSON.reviver);
- const creds=n.auth?decode(n.auth,'creds'):lib.initAuthCreds();
+ const saved=n.auth?decode(n.auth,'creds'):null;
+ const creds=saved&&!pendingPairing(saved)?saved:lib.initAuthCreds();
  const keys={
  get:async(type,ids)=>{const out={};for(const k of ids){const name=type+':'+k;const {rows:[r]}=await pool.query('select value from wa_keys where number=$1 and key=$2',[id,name]);if(r){const v=decode(r.value,name);out[k]=type==='app-state-sync-key'?lib.proto.Message.AppStateSyncKeyData.fromObject(v):v}}return out},
  set:data=>transaction(async db=>{for(const [type,entries] of Object.entries(data))for(const [k,v] of Object.entries(entries)){const name=type+':'+k;if(v)await db.query('insert into wa_keys values($1,$2,$3) on conflict(number,key) do update set value=excluded.value',[id,name,encode(v,name)]);else await db.query('delete from wa_keys where number=$1 and key=$2',[id,name])}})};
  const latest=await lib.fetchLatestWaWebVersion({timeout:6000});const version=latest.isLatest?latest.version:(await lib.fetchLatestBaileysVersion({timeout:6000})).version;
+ if(live.get(id)!==item)return;
  const sock=make({version,browser:lib.Browsers.ubuntu('Chrome'),auth:{creds,keys},logger,markOnlineOnConnect:false,syncFullHistory:false});item.sock=sock;
  sock.ev.on('creds.update',()=>pool.query('update numbers set auth=$2 where id=$1',[id,encode(creds,'creds')]).catch(()=>sock.end()));
  sock.ev.on('connection.update',async u=>{try{
@@ -31,7 +39,7 @@ export async function open(id){
  }catch{sock.end()}});
  let queue=Promise.resolve();
  sock.ev.on('messages.upsert',e=>{if(e.type==='notify')for(const msg of e.messages)queue=queue.then(()=>inbound(n,sock,msg)).catch(()=>{})});
- }catch(e){live.delete(id);throw e}
+ }catch(e){if(live.get(id)===item)live.delete(id);throw e}
 }
 async function inbound(n,sock,m){
  const jid=m.key.remoteJid;
@@ -57,7 +65,7 @@ export function chatLink(jid){
  const match=typeof jid==='string'&&/^([1-9]\d{6,14})(?::\d+)?@s\.whatsapp\.net$/.exec(jid);
  return match?'https://wa.me/'+match[1]:null;
 }
-export function state(id){let s=live.get(id);return {status:s?.status||'offline',qr:s?.qr||null,chatUrl:s?.status==='online'?chatLink(s.sock?.user?.id):null}}
+export function state(id){let s=live.get(id);return {retryable:!s||(s.status==='connecting'&&Date.now()-s.started>=25000),status:s?.status||'offline',qr:s?.qr||null,chatUrl:s?.status==='online'?chatLink(s.sock?.user?.id):null}}
 export async function stop(id){clearTimeout(timers.get(id));timers.delete(id);const item=live.get(id);live.delete(id);if(item?.sock){try{await item.sock.logout()}finally{item.sock.end()}}}
 export async function restore(){if(!process.env.WA_SESSION_KEY)return;const {rows}=await pool.query('select id from numbers where auth is not null');for(const n of rows)await open(n.id).catch(()=>{})}
 
