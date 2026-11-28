@@ -20,13 +20,14 @@ export async function open(id){
  const keys={
  get:async(type,ids)=>{const out={};for(const k of ids){const name=type+':'+k;const {rows:[r]}=await pool.query('select value from wa_keys where number=$1 and key=$2',[id,name]);if(r){const v=decode(r.value,name);out[k]=type==='app-state-sync-key'?lib.proto.Message.AppStateSyncKeyData.fromObject(v):v}}return out},
  set:data=>transaction(async db=>{for(const [type,entries] of Object.entries(data))for(const [k,v] of Object.entries(entries)){const name=type+':'+k;if(v)await db.query('insert into wa_keys values($1,$2,$3) on conflict(number,key) do update set value=excluded.value',[id,name,encode(v,name)]);else await db.query('delete from wa_keys where number=$1 and key=$2',[id,name])}})};
- const sock=make({auth:{creds,keys},logger,markOnlineOnConnect:false,syncFullHistory:false});item.sock=sock;
+ const latest=await lib.fetchLatestWaWebVersion({timeout:6000});const version=latest.isLatest?latest.version:(await lib.fetchLatestBaileysVersion({timeout:6000})).version;
+ const sock=make({version,browser:lib.Browsers.ubuntu('Chrome'),auth:{creds,keys},logger,markOnlineOnConnect:false,syncFullHistory:false});item.sock=sock;
  sock.ev.on('creds.update',()=>pool.query('update numbers set auth=$2 where id=$1',[id,encode(creds,'creds')]).catch(()=>sock.end()));
  sock.ev.on('connection.update',async u=>{try{
  if(live.get(id)!==item)return;
  if(u.qr){item.qr=await QR.toDataURL(u.qr);item.status='qr'}
  if(u.connection==='open'){item.status='online';item.qr=null}
- if(u.connection==='close'){live.delete(id);if(u.lastDisconnect?.error?.output?.statusCode!==401){const timer=setTimeout(()=>{timers.delete(id);open(id).catch(()=>{})},6000);timers.set(id,timer)}}
+ if(u.connection==='close'){const reason=u.lastDisconnect?.error?.output?.statusCode;console.info('WhatsApp pilot connection closed',Number(reason)||0);live.delete(id);if(![401,403,405,440].includes(reason)){const timer=setTimeout(()=>{timers.delete(id);open(id).catch(()=>{})},6000);timers.set(id,timer)}}
  }catch{sock.end()}});
  let queue=Promise.resolve();
  sock.ev.on('messages.upsert',e=>{if(e.type==='notify')for(const msg of e.messages)queue=queue.then(()=>inbound(n,sock,msg)).catch(()=>{})});
