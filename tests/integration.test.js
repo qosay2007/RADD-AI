@@ -9,7 +9,7 @@ import {randomUUID,randomBytes} from 'node:crypto';
 import {useTestPool,password} from '../db.js';
 import {server} from '../server.js';
 import {intake} from '../intake.js';
-import {seal,unseal} from '../whatsapp.js';
+import {chatLink,seal,unseal} from '../whatsapp.js';
 test('tenant lifecycle, payments, permissions and restart persistence',async()=>{
  process.env.NODE_ENV='test';
  const dir=await mkdtemp(join(tmpdir(),'radd-test-'));let db=new PGlite(dir);
@@ -70,4 +70,10 @@ test('tenant lifecycle, payments, permissions and restart persistence',async()=>
  assert.equal((await call('admin-trends',{},admin)).result.series.length,7);
  await call('logout',{},first);await call('dashboard',{},first,401);
  }finally{await new Promise(r=>server.close(r));await db.close();await rm(dir,{recursive:true,force:true})}
+});
+
+test('chat links use the connected phone number, never a device id or LID',()=>{
+ assert.equal(chatLink('962790000000:3@s.whatsapp.net'),'https://wa.me/962790000000');
+ assert.equal(chatLink('962790000000@s.whatsapp.net'),'https://wa.me/962790000000');
+ for(const jid of [null,'123456789@lid','123456789@g.us','abc@s.whatsapp.net'])assert.equal(chatLink(jid),null);
 });
