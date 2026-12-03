@@ -31,3 +31,38 @@ For the first owner on mobile, open the RADD AI project SQL Editor as the projec
 This operation is available to the database operator. The application login and tenant roles cannot issue invitations.
 
 The owner can download an encrypted logical backup in Admin > Backups. Use a separate passphrase and keep it offline. For local verification, set RADD_BACKUP_PASSWORD and run node scripts/read-backup.js input.enc new-output.json. For full disaster recovery use pg_dump as described above.
+
+## Independent agents and Meta messaging
+
+Customers can create agents under Dashboard → AI agents. Each agent has a name,
+language or dialect, tone, and private knowledge text. Uploading a text file
+appends its contents to the knowledge used when generating replies. Preview uses
+the existing AI provider and subscription quota. Each connected Meta asset routes
+incoming text to its assigned agent. Automatic replies require enabling the agent
+and an active subscription. Dashboard → AI agents shows recent delivery states.
+
+For managed production, apply `agents.sql` as a database migration before
+deploying this release. It grants the existing `radd_service` and `radd_tenant`
+roles access under separate RLS policies and keeps the tables in the private
+`radd` schema.
+
+In the existing Render service, set `META_APP_SECRET`, a randomly generated
+`META_VERIFY_TOKEN`, and the supported `META_GRAPH_VERSION` configured for your
+Meta app (for example, `v24.0` if supported). Preserve `WA_SESSION_KEY`, which also
+encrypts Meta access tokens at rest. Configure the callback
+`https://radd-ai.onrender.com/webhooks/meta` and enter the same verification
+token. Subscribe the Meta app and each business asset to message events for its
+product. Meta permissions and app review depend on the app's use case and access
+level. Use a WhatsApp Business Cloud API phone number ID and authorized token, a
+Facebook Page ID and Page token, or an Instagram professional account ID linked
+to a Facebook Page with a Page token authorized for Instagram messaging through
+Facebook Login. Supply the ID and token in the relevant agent's connection form.
+Verify inbound and outbound delivery with an authorized Meta test account first.
+
+The integration processes incoming text and replies within the standard
+messaging window. Duplicate webhook deliveries are deduplicated per channel.
+Interrupted outbound attempts are marked failed instead of being resent
+automatically to avoid duplicates. Disconnect a channel before assigning its asset to a different agent.
+Disconnecting a channel deletes its stored message history. Revoking the Meta token or removing the Meta subscription is
+managed through Meta. Render Free sleep can delay delivery. The existing
+WhatsApp device pairing is managed separately.

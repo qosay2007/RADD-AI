@@ -1,3 +1,4 @@
+import {processMetaMessage} from '../agents.js';
 import {unpack} from '../operations.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -5,15 +6,15 @@ import {PGlite} from '@electric-sql/pglite';
 import {readFile,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {randomUUID,randomBytes} from 'node:crypto';
+import {randomUUID,randomBytes,createHmac} from 'node:crypto';
 import {useTestPool,password} from '../db.js';
 import {server} from '../server.js';
 import {intake} from '../intake.js';
 import {pendingPairing,pairingPhone,chatLink,seal,unseal} from '../whatsapp.js';
-test('tenant lifecycle, payments, permissions and restart persistence',async()=>{
+test('tenant lifecycle, payments, permissions and restart persistence',async testContext=>{
  process.env.NODE_ENV='test';
  const dir=await mkdtemp(join(tmpdir(),'radd-test-'));let db=new PGlite(dir);
- const schema=await readFile(new URL('../schema.sql',import.meta.url),'utf8');await db.exec('create schema radd; set search_path=radd,pg_catalog');await db.exec(schema);await db.exec(await readFile(new URL('../tenant-security.sql',import.meta.url),'utf8'));
+ const schema=await readFile(new URL('../schema.sql',import.meta.url),'utf8');await db.exec('create schema radd; set search_path=radd,pg_catalog');await db.exec(schema);await db.exec(await readFile(new URL('../tenant-security.sql',import.meta.url),'utf8'));await db.exec(await readFile(new URL('../agents.sql',import.meta.url),'utf8'));
  const query=async(sql,args=[])=>{const r=await db.query(sql,args);return {rows:r.rows,rowCount:r.affectedRows||r.rows.length}};
  useTestPool({query,connect:async()=>({query,release(){}})});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
@@ -62,6 +63,76 @@ test('tenant lifecycle, payments, permissions and restart persistence',async()=>
  await call('employee',{},employee);await call('dashboard',{},employee,403);
  await call('record',{kind:'bookings',title:'Visit',detail:'Tuesday'},employee);
  await call('record',{kind:'orders',title:'Order',detail:'private'},employee,403);
+ const agentData={name:'Sales',dialect:'Jordanian Arabic',tone:'Friendly',knowledge:'Private number 42',enabled:true};
+ const {result:agent}=await call('agent-save',agentData,first);
+ await call('agent-save',{...agentData,id:agent.id},second,404);
+ await call('agent-delete',{id:agent.id},second,404);
+ await call('agents',{},employee,403);
+ assert.equal((await call('agents',{},second)).result.agents.length,0);
+ await call('agent-save',{...agentData,knowledge:'a'.repeat(16001)},first,400);
+ process.env.META_APP_SECRET='test-app-secret';
+ process.env.META_VERIFY_TOKEN='test-webhook-token';
+ process.env.META_GRAPH_VERSION='v24.0';
+ process.env.AI_API_KEY='test-ai-key';
+ process.env.WA_SESSION_KEY=randomBytes(32).toString('base64');
+ const liveFetch=globalThis.fetch;
+ const deliveries=[];
+ const mock=testContext.mock.method(globalThis,'fetch',async (input,options)=>{
+  const target=new URL(input);
+  if(target.hostname==='api.openai.com'){
+   const {messages}=JSON.parse(options.body);
+   assert.match(messages[0].content,/Private number 42/);
+   return Response.json({choices:[{message:{content:'Verified reply'}}]});
+  }
+  if(target.hostname==='graph.facebook.com'){
+   assert.equal(options.headers.Authorization,'Bearer test-channel-token');
+   if(options.method==='GET')return Response.json({id:target.pathname.split('/').at(-1)});
+   deliveries.push([target.pathname,JSON.parse(options.body)]);
+   return Response.json({message_id:'outgoing'});
+  }
+  return liveFetch(input,options);
+ });
+ try {
+  assert.equal((await call('agent-preview',{id:agent.id,message:'hello'},first)).result.answer,'Verified reply');
+  for(const [platform,asset] of [['whatsapp','11'],['instagram','12'],['facebook','13']]){
+   await call('meta-connect',{id:agent.id,platform,asset,token:'test-channel-token'},first);
+  }
+  await call('meta-connect',{id:agent.id,platform:'whatsapp',asset:'11',token:'test-channel-token'},second,404);
+  const another=(await call('agent-save',{...agentData,name:'Another agent'},first)).result;
+  await call('meta-connect',{id:another.id,platform:'whatsapp',asset:'11',token:'test-channel-token'},first,409);
+  await call('meta-connect',{id:agent.id,platform:'whatsapp',asset:'11',token:'test-channel-token'},first);
+  const otherAgent=(await call('agent-save',{...agentData,name:'Other workspace'},second)).result;
+  await call('meta-connect',{id:otherAgent.id,platform:'whatsapp',asset:'11',token:'test-channel-token'},second,409);
+  const settings=(await call('agents',{},first)).result;
+  assert.equal(settings.channels.length,3);
+  assert.ok(!JSON.stringify(settings).includes('test-channel-token'));
+  assert.equal((await fetch(origin+'/webhooks/meta?hub.mode=subscribe&hub.verify_token=test-webhook-token&hub.challenge=verified')).status,200);
+  assert.equal((await fetch(origin+'/webhooks/meta?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=verified')).status,403);
+  const waEvent={object:'whatsapp_business_account',entry:[{changes:[{field:'messages',value:{metadata:{phone_number_id:'11'},messages:[{id:'wamid.test',type:'text',from:'55',timestamp:Math.floor(Date.now()/1000),text:{body:'hello'}}]}}]}]};
+  const messageEvent=(object,id)=>({object,entry:[{id,messaging:[{sender:{id:'55'},recipient:{id},timestamp:Date.now(),message:{mid:'1',text:'hello'}},{sender:{id:'55'},recipient:{id},timestamp:Date.now(),message:{mid:'echo',text:'echo',is_echo:true}}]}]});
+  async function webhook(event,valid=true){
+   const body=JSON.stringify(event);
+   const signature=createHmac('sha256',valid?process.env.META_APP_SECRET:'bad').update(body).digest('hex');
+   return fetch(origin+'/webhooks/meta',{method:'POST',headers:{'X-Hub-Signature-256':'sha256='+signature},body});
+  }
+  assert.equal((await webhook(waEvent,false)).status,403);
+  for(const event of [waEvent,waEvent,messageEvent('instagram','12'),messageEvent('page','13')]){
+   assert.equal((await webhook(event)).status,200);
+  }
+  for(let i=0;i<3;i++)assert.equal(await processMetaMessage(),true);
+  assert.equal(await processMetaMessage(),false);
+  assert.deepEqual(deliveries.map(([path])=>path),['/v24.0/11/messages','/v24.0/12/messages','/v24.0/13/messages']);
+  assert.equal(deliveries[0][1].text.body,'Verified reply');
+  assert.equal(deliveries[2][1].messaging_type,'RESPONSE');
+  assert.equal((await call('agents',{},first)).result.inbox.filter(m=>m.status==='sent').length,3);
+  assert.deepEqual((await call('agents',{},second)).result.inbox,[]);
+  await call('meta-disconnect',{id:settings.channels[0].id},second,404);
+  await call('meta-disconnect',{id:settings.channels[0].id},first);
+  assert.equal((await call('agents',{},first)).result.inbox.length,2);
+ } finally {
+  mock.mock.restore();
+  for(const name of ['META_APP_SECRET','META_VERIFY_TOKEN','META_GRAPH_VERSION','AI_API_KEY'])delete process.env[name];
+ }
  await db.query("update tenants set expires=now()-interval '1 minute' where id=$1",[dash.tenant.id]);await call('toggle',{enabled:true},first,403);
  process.env.WA_SESSION_KEY=randomBytes(32).toString('base64');const encrypted=seal('private','scope');assert.equal(unseal(encrypted,'scope'),'private');assert.throws(()=>unseal(encrypted,'other'));
  await db.close();db=new PGlite(dir);await db.exec('set search_path=radd,pg_catalog');assert.equal((await call('dashboard',{},first)).result.invoices.length,1);

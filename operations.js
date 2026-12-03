@@ -3,7 +3,7 @@ import {promisify} from 'node:util';
 import {gzipSync,gunzipSync} from 'node:zlib';
 import {transaction,pool,fail} from './db.js';
 const keyFrom=promisify(derive);
-const names=['accounts','plans','tenants','records','payments','invoices','commissions','withdrawals','visits','numbers','wa_keys','chats','messages','usage','config','audit','industry_templates','team_notes','public_support'];
+const names=['accounts','plans','tenants','records','payments','invoices','commissions','withdrawals','visits','numbers','wa_keys','chats','messages','usage','config','audit','industry_templates','team_notes','public_support','agents','meta_channels','meta_inbox'];
 export async function backup(actor,phrase){
  if(typeof phrase!=='string'||phrase.length<16||phrase.length>128)fail(400,'اختر كلمة تشفير من 16 إلى 128 حرفاً');
  const data=await transaction(async db=>{

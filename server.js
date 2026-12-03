@@ -1,3 +1,4 @@
+import {metaWebhook,startMetaWorker} from './agents.js';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
@@ -15,6 +16,7 @@ export const server=createServer(async(req,res)=>{
  try{
  const url=new URL(req.url,'http://localhost'),p=url.pathname;
  if(p==='/health')return json(200,{status:'ok',database:!!pool});
+ if(p==='/webhooks/meta')return await metaWebhook(req,res,url);
  if(req.method==='GET'&&['/style.css','/app.js'].includes(p)){res.setHeader('Content-Type',p.endsWith('js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');return res.end(await readFile(new URL('./public'+p,import.meta.url)))}
  if(req.method==='POST'&&p.startsWith('/api/')){
  const origin=req.headers.origin;
@@ -37,4 +39,4 @@ export const server=createServer(async(req,res)=>{
  res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(page(p,en,p==='/'?(pool?await api('plans',{}):defaultPlans):[],user));
  }catch(e){const code=e.status||(e.code==='23505'?409:['22P02','23514','23503'].includes(e.code)?400:500);if(code===500)console.error('request failed',e.code||e.name);json(code,{error:e.status?e.message:code===409?'السجل أو الرقم المرجعي مستخدم سابقاً':code===400?'بيانات غير صالحة':'تعذر إتمام العملية'})}
 });
-if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){await connect();server.listen(process.env.PORT||3000,'0.0.0.0',async()=>{if(pool&&process.env.RADD_SMOKE_RUN){try{const {smoke}=await import('./scripts/smoke.js');await smoke(server.address().port,process.env.RADD_SMOKE_RUN)}catch{console.error('Release verification unavailable')}}});if(pool)restore().catch(()=>console.error('WhatsApp restore unavailable'))}
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){await connect();server.listen(process.env.PORT||3000,'0.0.0.0',async()=>{if(pool&&process.env.RADD_SMOKE_RUN){try{const {smoke}=await import('./scripts/smoke.js');await smoke(server.address().port,process.env.RADD_SMOKE_RUN)}catch{console.error('Release verification unavailable')}}});if(pool)startMetaWorker();if(pool)restore().catch(()=>console.error('WhatsApp restore unavailable'))}

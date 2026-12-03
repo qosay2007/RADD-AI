@@ -1,3 +1,4 @@
+import {agentApi} from './agents.js';
 import {backup,trends} from './operations.js';
 import {adminExtra,customerExtra,templateData,providers} from './extras.js';
 import {randomBytes,randomUUID} from 'node:crypto';
@@ -90,6 +91,7 @@ export async function api(action,b,u,res,req){
  if(action==='employee')return {permissions:u.permissions,records:await rows('select kind,title,detail from records where tenant=$1 and kind=any($2::text[]) order by created desc limit 100',[id,u.permissions]),chats:u.permissions.includes('handoff')?await rows('select id,jid,manual from chats where tenant=$1',[id]):[]};
  if(!(action==='record'&&u.permissions.includes(b.kind))&&!(u.permissions.includes('handoff')&&['history','handoff','send'].includes(action)))fail(403,'صلاحية غير متاحة')
  }else{const extra=await customerExtra(action,b,u,id,need);if(extra!==undefined)return extra}
+ if(/^(agents$|agent-|meta-)/.test(action))return agentApi(action,b,id,need);
  if(action==='dashboard')return {tenant:t,template:await templateData(pool,t.activity),replies:await rows('select n.body,n.created,r.title from team_notes n join records r on r.id=n.ticket where r.tenant=$1 order by n.created desc limit 50',[id]),cliq:(await one('select cliq from config')).cliq,payments:await rows('select id,plan,amount,reference,status,created from payments where tenant=$1 order by created desc limit 50',[id]),invoices:await rows('select id,amount,created from invoices where tenant=$1 order by created desc',[id]),records:await rows('select * from records where tenant=$1 order by created desc limit 100',[id]),chats:await rows('select id,jid,manual from chats where tenant=$1 order by id limit 100',[id]),numbers:(await rows('select id from numbers where tenant=$1',[id])).map(n=>({...n,...wa.state(n.id)})),usage:await rows('select month,requests,tokens from usage where tenant=$1 order by month desc limit 12',[id])};
  if(action==='reports'){need('reports');return trends(id)}
  if(action==='settings'){const settings={name:field(b.name),dialect:field(b.dialect),tone:field(b.tone),knowledge:String(b.knowledge||'').slice(0,16000)};await pool.query('update tenants set settings=$2 where id=$1',[id,settings])}

@@ -36,6 +36,7 @@ export async function connect(){
     await client.query('select pg_advisory_xact_lock(773902)');
     await client.query(await readFile(new URL('./schema.sql',import.meta.url),'utf8'));
     await client.query(await readFile(new URL('./tenant-security.sql',import.meta.url),'utf8'));
+    await client.query(await readFile(new URL('./agents.sql',import.meta.url),'utf8'));
   });
   return true;
 }
